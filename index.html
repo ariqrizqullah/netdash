@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NetWatch</title>
+<style>
+:root{--bg:#0a1619;--panel:#102329;--line:#1d3a42;--tx:#dff3ef;--mut:#7fa0a3;--ok:#5eead4;--warn:#f5b94a;--off:#52686c}
+*{box-sizing:border-box}
+body{margin:0;background:
+  radial-gradient(1200px 500px at 15% -10%,#123036 0%,transparent 60%),
+  radial-gradient(900px 500px at 110% 10%,#102a2f 0%,transparent 55%),
+  var(--bg);
+  color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;max-width:860px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;
+  background:linear-gradient(135deg,#5eead4,#2dd4bf 60%,#0e9488);box-shadow:0 4px 16px #5eead433;flex:none}
+h1{font-size:22px;margin:0;font-weight:650;letter-spacing:-.01em;background:linear-gradient(90deg,#dff3ef,#9fe8de);-webkit-background-clip:text;background-clip:text;color:transparent}
+#sub{color:var(--mut);font-size:13px;margin-top:2px}
+button{font:inherit;color:var(--tx);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--ok)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+button.primary{background:var(--ok);color:#06231f;border-color:var(--ok);font-weight:600}
+.stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{display:flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel)}
+.chip b{font-size:18px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--off);flex:none}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px #5eead433}
+.dot.new{background:var(--warn);box-shadow:0 0 0 3px #f5b94a33}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button[aria-selected=true]{background:var(--line);border-color:var(--ok)}
+input{width:100%;font:inherit;color:var(--tx);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.dev{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;align-items:center;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;transition:border-color .15s}
+.dev:hover{border-color:#2d5a63}
+.dev.new{border-color:#f5b94a88;background:linear-gradient(180deg,#1a2a1f,var(--panel) 30%)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--mut);background:#0d1e22;border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-left:6px}
+.dev .n{font-weight:600}
+.dev .m,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;color:var(--mut)}
+.dev .meta{grid-column:2;color:var(--mut);font-size:13px}
+.acts{grid-column:3;grid-row:1/3;display:flex;gap:6px}
+.acts button{padding:6px 10px;font-size:13px}
+.tag{font-size:12px;color:var(--warn);border:1px solid #f5b94a66;border-radius:6px;padding:0 6px;margin-left:6px;font-weight:500}
+#map{width:100%;height:auto;background:radial-gradient(circle at 50% 50%,#12303a,var(--bg) 70%);border:1px solid var(--line);border-radius:16px}
+.ring{fill:none;stroke:var(--line);stroke-width:1}
+.sweep{transform-origin:200px 200px;animation:spin 6s linear infinite}
+.scanning .sweep{animation-duration:1.6s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sweep{animation:none}}
+.empty{color:var(--mut);text-align:center;padding:40px 0}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">🛰️</div><div><h1>NetWatch</h1><div id="sub">Memuat…</div></div></div>
+  <button class="primary" id="scan">Pindai sekarang</button>
+</header>
+<div class="stats" id="stats"></div>
+<div class="tabs" role="tablist">
+  <button role="tab" id="t-list" aria-selected="true">Perangkat</button>
+  <button role="tab" id="t-map" aria-selected="false">Peta</button>
+</div>
+<div id="view"></div>
+<script>
+let data={devices:[]},tab="list",q="";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const name=d=>d.label||(d.host&&d.host!=="-"?d.host:"")||d.vendor||"Perangkat tanpa nama";
+const last=d=>+d.ip.split(".")[3];
+const ago=t=>{if(!t)return"belum pernah";const s=(Date.now()-new Date(t))/1000;
+  return s<60?"baru saja":s<3600?Math.floor(s/60)+" menit lalu":s<86400?Math.floor(s/3600)+" jam lalu":Math.floor(s/86400)+" hari lalu"};
+
+async function load(){
+  try{const r=await fetch("api/devices");data=await r.json();draw()}
+  catch(e){$("#sub").textContent="Server tidak terjangkau. Pastikan netwatch.py masih jalan."}
+}
+async function post(path,body){
+  await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+}
+function draw(){
+  const ds=data.devices.slice().sort((a,b)=>last(a)-last(b));
+  const on=ds.filter(d=>d.online).length,unk=ds.filter(d=>!d.trusted).length;
+  $("#sub").textContent=`Jaringan ${data.prefix}.0/24 · pindai terakhir ${ago(data.scanned_at)}`+(data.scanning?" · memindai…":"");
+  $("#stats").innerHTML=`<div class="chip"><span class="dot on"></span><b>${on}</b> online</div>
+    <div class="chip"><span class="dot"></span><b>${ds.length-on}</b> offline</div>
+    <div class="chip"><span class="dot new"></span><b>${unk}</b> belum dipercaya</div>`;
+  $("#view").className=data.scanning?"scanning":"";
+  tab==="list"?drawList(ds):drawMap(ds);
+}
+function drawList(ds){
+  const f=ds.filter(d=>(name(d)+d.ip+d.mac+d.vendor).toLowerCase().includes(q));
+  const keep=$("#q")?.value??q;
+  $("#view").innerHTML=`<input id="q" placeholder="Cari nama, IP, atau MAC" value="${esc(keep)}">`+
+   (f.length?f.map(d=>`<div class="dev ${d.trusted?"":"new"}">
+     <span class="dot ${d.online?"on":d.trusted?"":"new"}"></span>
+     <div><span class="n">${esc(name(d))}</span>${d.ip===data.gateway?'<span class="tag" style="color:var(--ok);border-color:#5eead466">router</span>':d.trusted?"":'<span class="tag">baru</span>'}</div>
+     <div class="acts"><button data-r="${d.mac}">Ubah nama</button>${d.trusted?"":`<button data-t="${d.mac}">Percayai</button>`}</div>
+     <div class="meta mono">${esc(d.ip)} · ${esc(d.mac.toUpperCase())}</div>
+     <div class="meta">${esc(d.vendor||"Vendor tidak diketahui")}${d.type_label?`<span class="badge">${esc(d.type_label)}</span>`:""} · ${d.online?"online":"terakhir terlihat "+ago(d.last_seen)}</div></div>`).join("")
+    :'<div class="empty">Belum ada perangkat. Tekan "Pindai sekarang".</div>');
+  const i=$("#q");i.oninput=()=>{q=i.value.toLowerCase();drawList(ds);const n=$("#q");n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+  document.querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{
+    const d=data.devices.find(x=>x.mac===b.dataset.r),v=prompt("Nama perangkat",d.label||"");
+    if(v!==null){await post("api/device",{mac:d.mac,label:v.trim(),trusted:true});load()}});
+  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=async()=>{await post("api/device",{mac:b.dataset.t,trusted:true});load()});
+}
+function drawMap(ds){
+  const rt=ds.find(d=>d.ip===data.gateway),ring=ds.filter(d=>d!==rt),n=ring.length||1;
+  const nodes=ring.map((d,i)=>{
+    const a=-Math.PI/2+i*2*Math.PI/n,x=200+135*Math.cos(a),y=200+135*Math.sin(a);
+    const c=!d.online?"var(--off)":d.trusted?"var(--ok)":"var(--warn)";
+    return `<line x1="200" y1="200" x2="${x}" y2="${y}" stroke="${c}" stroke-opacity=".35"/>
+     <circle cx="${x}" cy="${y}" r="9" fill="${c}"/>
+     <text x="${x}" y="${y+22}" text-anchor="middle" font-size="10" fill="var(--tx)">${esc(name(d).slice(0,16))}</text>
+     <text x="${x}" y="${y+33}" text-anchor="middle" font-size="9" fill="var(--mut)">${esc(d.ip.split(".").slice(2).join("."))}</text>`}).join("");
+  $("#view").innerHTML=`<svg id="map" viewBox="0 0 400 400" role="img" aria-label="Peta jaringan">
+   <circle class="ring" cx="200" cy="200" r="70"/><circle class="ring" cx="200" cy="200" r="135"/><circle class="ring" cx="200" cy="200" r="190"/>
+   <path class="sweep" d="M200 200 L200 10 A190 190 0 0 1 335 65 Z" fill="#5eead4" fill-opacity=".09"/>
+   ${nodes}<rect x="178" y="186" width="44" height="28" rx="7" fill="var(--panel)" stroke="var(--ok)"/>
+   <text x="200" y="204" text-anchor="middle" font-size="11" fill="var(--ok)">router</text>
+   <text x="200" y="228" text-anchor="middle" font-size="9" fill="var(--mut)">${esc(data.gateway||"")}</text></svg>`;
+}
+function setTab(t){tab=t;$("#t-list").setAttribute("aria-selected",t==="list");$("#t-map").setAttribute("aria-selected",t==="map");draw()}
+$("#t-list").onclick=()=>setTab("list");$("#t-map").onclick=()=>setTab("map");
+$("#scan").onclick=async()=>{await post("api/scan");$("#sub").textContent="Memindai…";setTimeout(load,6000);setTimeout(load,12000)};
+load();setInterval(load,10000);
+</script>
+</body>
+</html>
