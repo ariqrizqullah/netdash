@@ -170,26 +170,53 @@ def ping_sweep(prefix):
         th.join()
 
 
-def read_arp_table():
-    """Baca /proc/net/arp (Linux/Termux) -> list (ip, mac)."""
+def _read_proc_arp():
+    """Cara 1: /proc/net/arp (sering diblokir di Android 10+)."""
     rows = []
-    try:
-        with open("/proc/net/arp") as f:
-            lines = f.read().splitlines()[1:]
-        for line in lines:
-            parts = line.split()
-            if len(parts) >= 4:
-                ip, flags, mac = parts[0], parts[2], parts[3]
-                if flags != "0x0" and mac != "00:00:00:00:00:00":
-                    rows.append((ip, mac.lower()))
-    except FileNotFoundError:
-        try:
-            out = subprocess.run(["arp", "-a"], capture_output=True, text=True, timeout=3).stdout
-            for m in re.finditer(r"\(([\d.]+)\) at ([0-9a-fA-F:]{17})", out):
-                rows.append((m.group(1), m.group(2).lower()))
-        except Exception:
-            pass
+    with open("/proc/net/arp") as f:
+        lines = f.read().splitlines()[1:]
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 4:
+            ip, flags, mac = parts[0], parts[2], parts[3]
+            if flags != "0x0" and mac != "00:00:00:00:00:00":
+                rows.append((ip, mac.lower()))
     return rows
+
+
+def _read_ip_neigh():
+    """Cara 2: `ip neigh show` (jalan di Termux tanpa root)."""
+    out = subprocess.run(["ip", "neigh", "show"], capture_output=True, text=True, timeout=3).stdout
+    rows = []
+    for line in out.splitlines():
+        # contoh: 192.168.1.10 dev wlan0 lladdr 7e:b1:58:31:48:97 REACHABLE
+        m = re.match(r"^(\d+\.\d+\.\d+\.\d+)\s.*?lladdr\s+([0-9a-fA-F:]{17})\s+(\S+)", line)
+        if not m:
+            continue  # FAILED/INCOMPLETE tidak punya lladdr -> perangkat tidak ada
+        ip, mac, state = m.group(1), m.group(2).lower(), m.group(3).upper()
+        # STALE = entri lama yang tidak tersentuh ping sweep barusan -> anggap offline
+        if state in ("REACHABLE", "DELAY", "PROBE", "PERMANENT"):
+            rows.append((ip, mac))
+    return rows
+
+
+def _read_arp_cmd():
+    """Cara 3: `arp -a`."""
+    out = subprocess.run(["arp", "-a"], capture_output=True, text=True, timeout=3).stdout
+    return [(m.group(1), m.group(2).lower())
+            for m in re.finditer(r"\(([\d.]+)\) at ([0-9a-fA-F:]{17})", out)]
+
+
+def read_arp_table():
+    """Baca tabel ARP -> list (ip, mac). Coba beberapa cara sampai ada yang berhasil."""
+    for reader in (_read_proc_arp, _read_ip_neigh, _read_arp_cmd):
+        try:
+            rows = reader()
+            if rows:
+                return rows
+        except Exception:
+            continue
+    return []
 
 
 def reverse_dns(ip):
